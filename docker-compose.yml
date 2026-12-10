@@ -52,7 +52,7 @@ services:
     # "Up" forever with nothing to notice - python's own urllib rather than
     # curl/wget, since the python:3.12-slim base image has neither installed.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/robots.txt', timeout=5)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3

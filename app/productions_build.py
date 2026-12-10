@@ -39,10 +39,14 @@ def collect(db):
             p = productions[key] = {"shows": [], "awards": [], "reviews": []}
         return p
 
+    # A rejected submission names no production: it was never on record. Left
+    # keyed, it collided with a later real row for the same show - a member
+    # whose "Mamma Mia!" was rejected adding "Mamma Mia" took the whole site
+    # down (code review A3).
     for row in db.execute(
-        "SELECT id, society_id, season, show, region, source FROM shows"
+        "SELECT id, society_id, season, show, region, source, moderation_status FROM shows"
     ):
-        key = key_from_show(row)
+        key = key_from_show(row) if row["moderation_status"] != "rejected" else None
         if key is None:
             unkeyed["shows"] += 1
             continue

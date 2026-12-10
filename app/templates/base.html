@@ -173,6 +173,17 @@
         </ul>
       {% endif %}
     {% endwith %}
+    {% if current_user and rebuild_failures %}
+      <div class="flashes" role="alert">
+        {% for f in rebuild_failures %}
+          <div class="flash flash-error">
+            <strong>The {{ f.name }} table could not be rebuilt, so the site is showing the last good copy.</strong>
+            New or edited shows may be missing from counts and lists until the row below is corrected.
+            <pre class="rebuild-failure">{{ f.message }}</pre>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
 
     {% block content %}{% endblock %}
   </main>

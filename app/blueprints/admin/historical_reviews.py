@@ -4,6 +4,7 @@ from flask import abort, flash, redirect, render_template, request, url_for
 from ... import society_names
 
 from ... import productions_build
+from ...validation import find_existing_show, parse_season
 from ...clock import utcnow_iso
 from ...auth import current_user, login_required
 from ...constants import SHOW_SECTIONS
@@ -150,6 +151,11 @@ def historical_reviews_queue():
     )
 
 
+class ReviewNotApprovable(Exception):
+    """Approving this review would write a show the productions rebuild can't
+    verify - today only a season that isn't a real 'yy/yy' one."""
+
+
 def _approve_historical_review_row(db, review, username):
     """Shared by the single-review and bulk approve routes. Assumes the
     caller already checked review['society_id'] is set - the bulk route only
@@ -157,6 +163,9 @@ def _approve_historical_review_row(db, review, username):
     once per request (a single commit for a whole bulk batch, not one per
     row)."""
     show_id = review["show_id"]
+    if show_id is None and not parse_season(review["season"]):
+        raise ReviewNotApprovable(
+            f'Season "{review["season"]}" isn\'t in the form YY/YY - fix it with Edit fields first.')
     if show_id is None:
         # Two reviews of the same real production (society, season, show)
         # sometimes got extracted twice from two different source issues (a
@@ -165,10 +174,19 @@ def _approve_historical_review_row(db, review, username):
         # one already created, not try to create a second, colliding row.
         # Checked by the same natural key the unique index enforces, so this
         # always finds it if it exists.
-        existing = db.execute(
-            "SELECT id FROM shows WHERE society_id = ? AND season = ? AND show = ?",
-            (review["society_id"], review["season"], review["show_raw"]),
-        ).fetchone()
+        #
+        # Matched with punctuation and case set aside, the same key the
+        # productions rebuild uses: an exact match missed "Oliver" against
+        # "Oliver!", created a second row for one production, and took the
+        # whole site down (code review A3, C8). The exact NOCASE lookup stays
+        # as a fallback for the one row the shared lookup leaves out - a
+        # rejected one, which the unique index still counts.
+        existing = find_existing_show(db, review["society_id"], review["season"], review["show_raw"])
+        if existing is None:
+            existing = db.execute(
+                "SELECT id FROM shows WHERE society_id = ? AND season = ? AND show = ? COLLATE NOCASE",
+                (review["society_id"], review["season"], review["show_raw"]),
+            ).fetchone()
         if existing is not None:
             show_id = existing["id"]
         else:
@@ -211,7 +229,17 @@ def approve_historical_review(review_id):
         flash("This review needs a society matched (use Edit fields) before it can be approved.", "error")
         return redirect(url_for("admin.historical_reviews_queue"))
 
-    _approve_historical_review_row(db, review, user["username"])
+    try:
+        _approve_historical_review_row(db, review, user["username"])
+    except ReviewNotApprovable as e:
+        db.rollback()
+        flash(str(e), "error")
+        return redirect(url_for("admin.historical_reviews_queue"))
+    except sqlite3.IntegrityError:
+        db.rollback()
+        flash("This review's show clashes with one already on record - use Edit fields to match it "
+              "to the right show, then approve.", "error")
+        return redirect(url_for("admin.historical_reviews_queue"))
     db.commit()
     flash("Review approved and published.", "success")
     return redirect(url_for("admin.historical_reviews_queue"))
@@ -242,7 +270,7 @@ def bulk_approve_historical_reviews():
         db.execute("SAVEPOINT bulk_approve_row")
         try:
             _approve_historical_review_row(db, review, user["username"])
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, ReviewNotApprovable):
             db.execute("ROLLBACK TO SAVEPOINT bulk_approve_row")
             conflicts += 1
         else:
@@ -405,6 +433,8 @@ def edit_historical_review(review_id):
         errors = []
         if not season:
             errors.append("Season is required.")
+        elif not parse_season(season):
+            errors.append("Season must be in the form YY/YY, e.g. 26/27.")
         if tier is not None and tier not in SHOW_SECTIONS:
             errors.append("Choose a valid tier.")
         if not show_raw:

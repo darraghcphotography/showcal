@@ -1,5 +1,5 @@
 EXCLUDED_PREFIXES = ("/static/", "/uploads/", "/admin/")
-EXCLUDED_PATHS = {"/robots.txt", "/sitemap.xml", "/export/shows.csv", "/manifest.webmanifest"}
+EXCLUDED_PATHS = {"/robots.txt", "/healthz", "/sitemap.xml", "/export/shows.csv", "/manifest.webmanifest"}
 
 # Substrings that mark a user agent as a crawler, monitor or scripted fetch
 # rather than a person. Matched case-insensitively against the whole UA string.

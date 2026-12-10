@@ -13,13 +13,13 @@ from ..rate_limit import limiter
 from ..season import season_range
 from .. import society_audit
 from ..shows import is_upcoming
-from ..similarity import find_award_record_match, find_close_title
+from ..similarity import find_award_record_match, find_close_title, normalize_title
 from ..redirects import came_from, return_to
 from ..uploads import save_poster
+from ..validation import clean_venue, duplicate_message, find_existing_show, parse_season
 
 bp = Blueprint("society", __name__, url_prefix="/society")
 
-SEASON_RE = re.compile(r"^\d{2}/\d{2}$")
 URL_RE = re.compile(r"^https?://")
 # Deliberately loose - the same shape check /submit uses for a submitter
 # address. It is there to catch a typo that would send an approved magic link
@@ -217,7 +217,7 @@ def _read_form(form, suffix=""):
         "section": form.get(f"section{suffix}") or None,
         "opening_date": get("opening_date") or None,
         "closing_date": get("closing_date") or None,
-        "venue": get("venue") or None,
+        "venue": clean_venue(get("venue")),
         "director": get("director") or None,
         "musical_director": get("musical_director") or None,
         "choreographer": get("choreographer") or None,
@@ -229,7 +229,9 @@ def _validate(fields, require_title):
     errors = []
     if require_title and not fields["show"]:
         errors.append("Show title is required.")
-    if not SEASON_RE.match(fields["season"]):
+    # The full rule, not just the shape: 26/28 matched the old pattern and
+    # failed the productions rebuild (code review A4).
+    if not parse_season(fields["season"]):
         errors.append("Season must be in the form YY/YY, e.g. 04/05.")
     for label, key in (("Opening date", "opening_date"), ("Closing date", "closing_date")):
         if fields[key] and not DATE_RE.match(fields[key]):
@@ -345,6 +347,10 @@ def new_show():
 
         fields = _read_form(request.form)
         errors = _validate(fields, require_title=True)
+        if fields["show"] and parse_season(fields["season"]):
+            existing = find_existing_show(db, society["id"], fields["season"], fields["show"])
+            if existing:
+                errors.append(duplicate_message(existing))
 
         similar_title = None
         if fields["show"] and not request.form.get("confirm_new_title"):
@@ -363,7 +369,7 @@ def new_show():
         # record_match) - adding it again here would double-count it in any
         # production total that sums both sources.
         award_match = None
-        if fields["show"] and SEASON_RE.match(fields["season"]) and not request.form.get("confirm_double_count"):
+        if fields["show"] and parse_season(fields["season"]) and not request.form.get("confirm_double_count"):
             award_match = find_award_record_match(db, society["id"], fields["show"], fields["season"])
             if award_match:
                 flash(
@@ -409,7 +415,7 @@ def new_show():
                 "show": fields["show"],
                 "opening_date": fields["opening_date"],
                 "closing_date": fields["closing_date"],
-                "venue": fields["venue"] or society["default_venue"],
+                "venue": fields["venue"] or clean_venue(society["default_venue"]),
                 "director": fields["director"],
                 "musical_director": fields["musical_director"],
                 "choreographer": fields["choreographer"],
@@ -483,6 +489,10 @@ def edit_show(show_id):
     if request.method == "POST":
         fields = _read_form(request.form)
         errors = _validate(fields, require_title=False)
+        if fields["show"] and parse_season(fields["season"]):
+            existing = find_existing_show(db, society["id"], fields["season"], fields["show"], exclude_id=show_id)
+            if existing:
+                errors.append(duplicate_message(existing))
 
         poster_filename = show["poster_filename"]
         poster_file = request.files.get("poster")
@@ -547,6 +557,7 @@ def bulk_add():
 
         rows = []
         has_problems = False
+        seen_in_batch = set()
         for i in range(BULK_ROWS):
             fields = _read_form(request.form, suffix=f"_{i}")
 
@@ -555,6 +566,14 @@ def bulk_add():
                 continue
 
             errors = _validate(fields, require_title=True)
+            if fields["show"] and parse_season(fields["season"]):
+                existing = find_existing_show(db, society["id"], fields["season"], fields["show"])
+                batch_key = (fields["season"], normalize_title(fields["show"]))
+                if existing:
+                    errors.append(duplicate_message(existing))
+                elif batch_key in seen_in_batch:
+                    errors.append("The same show appears twice in this list for the same season.")
+                seen_in_batch.add(batch_key)
 
             similar_title = None
             if fields["show"] and not request.form.get(f"confirm_{i}"):
@@ -606,7 +625,7 @@ def bulk_add():
                     "show": row["show"],
                     "opening_date": row["opening_date"],
                     "closing_date": row["closing_date"],
-                    "venue": row["venue"] or society["default_venue"],
+                    "venue": row["venue"] or clean_venue(society["default_venue"]),
                     "director": row["director"],
                     "musical_director": row["musical_director"],
                     "choreographer": row["choreographer"],
@@ -644,7 +663,7 @@ def bulk_credits():
             director = request.form.get(f"director_{i}", "").strip() or None
             musical_director = request.form.get(f"musical_director_{i}", "").strip() or None
             choreographer = request.form.get(f"choreographer_{i}", "").strip() or None
-            venue = request.form.get(f"venue_{i}", "").strip() or None
+            venue = clean_venue(request.form.get(f"venue_{i}", ""))
             opening_date = request.form.get(f"opening_date_{i}", "").strip() or None
             closing_date = request.form.get(f"closing_date_{i}", "").strip() or None
 

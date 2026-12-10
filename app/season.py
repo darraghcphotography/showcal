@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 
 
@@ -205,23 +206,57 @@ def current_season(db):
     return f"{yy:02d}/{(yy + 1) % 100:02d}"
 
 
-def season_range(db):
-    """Every season from the earliest year in the awards archive through
-    next season, most recent first - for a full historical-entry dropdown
-    (a society login adding decades of back catalogue), unlike the tight
-    current/next-season-only list the public one-off submission form uses.
-    """
-    earliest_year = db.execute("SELECT MIN(year) FROM historical_results").fetchone()[0]
-    current = current_season(db)
-    last_season = next_season(current)
-    start_year = (earliest_year - 1) if earliest_year else int(current[:2]) + 2000
+# The shows table's two-digit seasons pivot at 50 (see season_start_year), so a
+# 'yy/yy' label can only name a season from 1950/51 onwards without colliding
+# with one a century later. The awards archive itself reaches back to 1912 and
+# carries four-digit years instead.
+FIRST_LABELLED_SEASON_START = 1950
 
-    seasons = []
-    year = start_year
-    while True:
-        season = f"{year % 100:02d}/{(year + 1) % 100:02d}"
-        seasons.append(season)
-        if season == last_season:
-            break
-        year += 1
-    return list(reversed(seasons))
+_SEASON_RE = re.compile(r"^(\d{2})/(\d{2})$")
+
+
+def parse_season(text):
+    """The canonical 'yy/yy' season for `text`, or None if it isn't one: two
+    digits, a slash, two digits, the second year being the first plus one
+    ('99/00' included). '2026/27', '26-27', '26/7', '26/28' and 'TBC' are all
+    None. Every form that stores a season goes through this - a season in any
+    other shape fails the productions rebuild (code review A4)."""
+    if not isinstance(text, str):
+        return None
+    match = _SEASON_RE.match(text.strip())
+    if not match:
+        return None
+    first, second = int(match.group(1)), int(match.group(2))
+    if (first + 1) % 100 != second:
+        return None
+    return f"{first:02d}/{second:02d}"
+
+
+def season_range(db):
+    """Every season from the earliest one on record through next season, most
+    recent first - for a full historical-entry dropdown (a society login adding
+    decades of back catalogue), unlike the tight current/next-season-only list
+    the public one-off submission form uses.
+
+    Built from four-digit start years with a fixed bound, never by stepping
+    'yy/yy' labels until one matches: that version started at 1911 and stopped
+    at the first '27/28' it met, in 1927, so the list held only 17 seasons and
+    left every show from before 2011 unselectable - and a malformed current
+    season would have looped forever (code review C7). Starts no earlier than
+    1950/51, the first season a two-digit label can name unambiguously.
+    """
+    current = parse_season(current_season(db))
+    last_start = (season_start_year(current) + 1) if current else date.today().year + 1
+
+    starts = []
+    earliest_award = db.execute("SELECT MIN(year) FROM historical_results").fetchone()[0]
+    if earliest_award:
+        starts.append(award_year_to_season_start(earliest_award))
+    for row in db.execute("SELECT DISTINCT season FROM shows WHERE season IS NOT NULL"):
+        season = parse_season(row[0])
+        if season:
+            starts.append(season_start_year(season))
+    first_start = min(starts) if starts else last_start - 1
+    first_start = min(max(first_start, FIRST_LABELLED_SEASON_START), last_start)
+
+    return [season_label(year) for year in range(last_start, first_start - 1, -1)]

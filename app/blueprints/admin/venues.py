@@ -1,5 +1,6 @@
 from flask import abort, flash, jsonify, redirect, render_template, request, url_for
 
+from ...validation import clean_venue
 from ...auth import login_required
 from ...constants import REGIONS, VENUE_TYPES
 from ...db import get_db
@@ -66,7 +67,7 @@ def save_venue():
     society_id = request.form.get("society_id", type=int)
     if not society_id:
         return jsonify(ok=False, error="Missing society_id"), 400
-    venue = request.form.get("venue", "").strip() or None
+    venue = clean_venue(request.form.get("venue", ""))
     updated = db.execute(
         "UPDATE societies SET default_venue = ? WHERE id = ?", (venue, society_id)
     ).rowcount
