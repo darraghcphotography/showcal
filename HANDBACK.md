@@ -1574,3 +1574,28 @@ before. The script re-checks every link; there is no bypass flag.
 review_links.json to /data, run the script). 6 tests fail on main independent of this change
 (date-dependent: test_show_calendar_links x3, test_admin_productions_cutover, ...reminder,
 ...review_adjudication) — pre-existing, not investigated.
+
+## 2026-12-11 — Claude; review feed part 1 (engine and command), on a branch
+
+**Who:** Claude (AIMS ShowCal project thread "Plan adjudication and review link feed"), after
+Darragh approved the plan (https://claude.ai/artifact/2i8kMtkykdbFytmKoEryRx) on 2026-12-10.
+**Commits:** branch `claude/project-thread-iy27tg`, pull request for Darragh to merge. Not on main.
+New `app/review_feed.py` + `sync_review_feed.py`; tables `aims_review_posts` and
+`review_feed_state` in `schema.sql` (created on startup, no column migration); `apply_review_links.py`
+now checks every link before it writes (it used to hold the write lock across its fetches, so page
+views failed while it ran); 95 new tests (1,444 in all). Nothing runs on its own: there is no sidecar yet.
+**Verified:** full suite green. Rehearsal against a scratch copy of the 1 Dec database, with post
+pages rebuilt from the publisher's files (aims.ie is unreachable from the cloud container): 16 of 16
+posts matched, 10 links + 13 adjudication dates would be written, 0 bylines, 0 wrong matches;
+Anything Goes held as "link on 2 shows" (456 and 3098 in that copy).
+**Production data written:** none by this work. (Darragh cleared the wrong Anything Goes link from
+show 456 himself in /admin on 2026-12-10.)
+**Left unresolved / needs Darragh:** merge, after the code review's Batch 0 PR. Then the first real
+run: `docker exec aims-web python sync_review_feed.py --db /data/aims.db --dry-run --apply`, and if it
+matches the rehearsal, the same without `--dry-run`. Pending review 1258 (Anything Goes text filed
+under Shrek 456) still needs re-pointing to 3098 before the historical reviews queue is
+bulk-approved. Three new spikes in `docs/spikes.md` (raw HTML date line, feed from the NAS, Wix 404
+for drafts) - the first should be checked before automatic writing is switched on.
+**Next parts (each its own PR, per the plan):** review inbox page; hourly sidecar; adjudication
+board on /admin/reviews-queue.
+

@@ -35,47 +35,27 @@ Usage (in the container - always pass --db, see CLAUDE.md):
 import argparse
 import json
 import sqlite3
-import urllib.error
-import urllib.request
+import sys
 from pathlib import Path
-from urllib.parse import urlparse
 
 ROOT = Path(__file__).parent
-AIMS_HOSTS = {"aims.ie", "www.aims.ie"}
-USER_AGENT = "ShowCal review-link check"
+sys.path.insert(0, str(ROOT))
 
-
-def is_aims_post_url(url):
-    parsed = urlparse(url or "")
-    return parsed.scheme == "https" and parsed.netloc.lower() in AIMS_HOSTS and parsed.path.startswith("/post/")
-
-
-def fetch_live(url, timeout=20):
-    """(status, final_url) for a GET of url, following redirects."""
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.geturl()
-    except urllib.error.HTTPError as e:
-        return e.code, url
-
-
-def live_problem(url, fetch):
-    """None if url is a live aims.ie post, else a short reason it isn't."""
-    if not is_aims_post_url(url):
-        return "not an https aims.ie /post/ URL"
-    try:
-        status, final_url = fetch(url)
-    except Exception as e:  # network error, timeout, DNS
-        return f"could not be fetched ({e.__class__.__name__})"
-    if status != 200:
-        return f"not live on aims.ie (HTTP {status})"
-    if not is_aims_post_url(final_url):
-        return f"not live on aims.ie (redirected to {final_url})"
-    return None
+# The liveness rule lives in app/review_feed.py now, shared with the review
+# inbox and sync_review_feed.py, so all three agree on what "live" means.
+# Re-exported under the old names for this script's own callers and tests.
+from app.review_feed import AIMS_HOSTS, USER_AGENT, fetch_live, is_aims_post_url, live_problem  # noqa: E402,F401
 
 
 def apply_links(db, links, fetch, report):
+    """Decide every link first, writing nothing, then write them all at once.
+
+    Two passes on purpose. Every public page view writes to this database and
+    waits at most five seconds for the lock; the first version of this loop
+    wrote as it went, so its transaction held the lock across every later
+    link's network fetch (dry run included), and visitors got errors for as
+    long as the fetches took (code review, 2026-12-10)."""
+    to_write = []
     for item in links:
         label = f"show {item.get('show_id')} ({item.get('expect_society')}, {item.get('expect_season')})"
         url = (item.get("review_url") or "").strip()
@@ -106,10 +86,13 @@ def apply_links(db, links, fetch, report):
             continue
 
         author = show["review_author"] or (item.get("adjudicator") or "").strip() or None
+        to_write.append((url, author, show["id"], label))
+
+    for url, author, show_id, label in to_write:
         db.execute(
             "UPDATE shows SET review_url = ?, review_status = 'Published', review_author = ?, "
-            "updated_at = datetime('now') WHERE id = ?",
-            (url, author, show["id"]),
+            "updated_at = datetime('now') WHERE id = ? AND (review_url IS NULL OR review_url = '')",
+            (url, author, show_id),
         )
         report["applied"].append(f"{label}: {url}")
 

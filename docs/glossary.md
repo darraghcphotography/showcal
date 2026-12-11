@@ -132,6 +132,17 @@ blank, so a value set in the app survives a re-import.
 status** (`Published`, `Scheduled`, `Not adjudicated`, `None`), which is about *adjudication*, not
 moderation. Two different words for two different queues.
 
+**Review inbox, reviews queue, historical reviews** — three different things. The **review
+inbox** (`aims_review_posts`, filled by `app/review_feed.py`) is every review post on aims.ie
+ShowCal has seen and what it did with each: it fills a show's `review_url`, `review_author` and
+`adjudication_date`. The **reviews queue** (`/admin/reviews-queue`) is finished shows with no
+review link yet. **Historical reviews** (`historical_reviews`) is full review *text* from ShowTimes
+and the old aims.ie posts, shown on the show page - not a link.
+
+**Adjudication date** — the day the adjudicator attended (`shows.adjudication_date`). Since the
+season spreadsheet was retired (autumn 2026) it comes from the review itself ("Adjudicator date of
+attendance: ..."), written only when it falls inside the show's run.
+
 **Venue** — a building, one row in `venues` (118 on record), with a slug, a type and usually
 coordinates. Distinct from **`shows.venue`**, a free-text string. Every one of 523 venue strings
 maps to a venue page (verified 2026-09-02), but four are not buildings at all — `Cork`,

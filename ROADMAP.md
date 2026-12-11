@@ -20,6 +20,16 @@ cause is entering an item here and never re-checking it against the code. **Befo
 open, grep for it.** The file has now been wrong in both directions - claiming work was outstanding
 when it had shipped, and claiming a security finding was unfixed when it had been fixed.
 
+## Review links and adjudication dates without the spreadsheet (2026-12-10, in progress)
+
+Plan approved by Darragh 2026-12-10: https://claude.ai/artifact/2i8kMtkykdbFytmKoEryRx. Five parts,
+each its own PR and each inert or off by default: (1) engine + `sync_review_feed.py` - **built
+2026-12-11, PR open, to merge after the code review's Batch 0**; (2) `/admin/review-inbox`; (3)
+`aims-review-sync` hourly sidecar in `docker-compose.yml` + digest email (needs `notify.send` to log
+without `current_app`); (4) adjudication date field and bulk "Not adjudicated" on
+`/admin/reviews-queue`; (5) optional public "Adjudicated on" line and society yes/no. Open checks
+before automatic writing: the three review-feed spikes in `docs/spikes.md`.
+
 ## START HERE - the archive split is planned and waiting on five decisions (2026-10-05)
 
 > **Darragh has decided the shape of the next big piece of work:** the history (awards since

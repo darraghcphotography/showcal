@@ -277,6 +277,11 @@ Also, so `git log` alone answers "who did this":
 
 ## 10. What to work on
 
+> **2026-12-11:** review links and adjudication dates now come from aims.ie, not the spreadsheet -
+> `app/review_feed.py` and `sync_review_feed.py` (part 1 of 5, see `ROADMAP.md`). Never write a
+> review link by hand into the database: the standing rule is that a review reaches ShowCal only
+> after it is live on aims.ie, and the engine enforces it.
+
 Ranked, with the argument, so you can re-order it on merit rather than following it blindly.
 Darragh is doing the poster outreach himself this week and does not need help with the
 pre-Christmas shows.

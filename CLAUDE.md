@@ -43,7 +43,16 @@ docker compose exec aims-web python export_awards.py --db /data/aims.db --csv "/
 docker compose exec aims-web python load_historical_reviews.py --db /data/aims.db
 docker compose exec aims-web python load_aims_ie_backfill.py --db /data/aims.db --dry-run
 docker compose exec aims-web python apply_review_links.py --db /data/aims.db --json /data/review_links.json --dry-run
+docker compose exec aims-web python sync_review_feed.py --db /data/aims.db --dry-run --apply
 ```
+`sync_review_feed.py` (engine: `app/review_feed.py`, added 2026-12) replaces the retired season
+spreadsheet for review links and adjudication dates: it reads the aims.ie blog feed and each live
+review post, matches a post to a show only when season, society and title agree and exactly one
+show fits, and fills blank `review_url`/`review_status`/`review_author`/`adjudication_date` only.
+Without `--apply` it records and matches but writes no show, unless automatic writing is switched
+on in `review_feed_state` (off by default). `--db` is required (no silent empty database).
+`--url` and `--json review_links.json` feed pasted links and the publisher's file through the same
+path. See `docs/data-model.md` ("Review links and adjudication dates from aims.ie").
 `apply_review_links.py` is the write-back half of the aims.ie review publisher sync (the publisher lives in
 Darragh's Google Drive, not here; its read half is the `id`/`society_id`/`poster_url` columns on
 `/export/shows.csv`). **Standing rule: a review syncs to ShowCal only after it is live on aims.ie, never
@@ -61,7 +70,7 @@ while `scripts/` sat empty. The root now keeps only the things you actually run 
 database, which are exactly the commands documented above and below - `import_csv.py`,
 `export_csv.py`, `import_awards.py`, `export_awards.py`, `seed_admin.py`, `backup_db.py`,
 `verify_backup.py`, `build_productions.py`, `add_changelog.py`, `load_historical_reviews.py`,
-`load_aims_ie_backfill.py`, `apply_review_links.py`,
+`load_aims_ie_backfill.py`, `apply_review_links.py`, `sync_review_feed.py`,
 `extract_historical_reviews.py`, `build_ticket_worklist.py`, plus `wsgi.py`. Everything else
 moved:
 
