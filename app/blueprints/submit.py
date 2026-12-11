@@ -8,6 +8,7 @@ from ..rate_limit import limiter
 from ..season import current_season, next_season
 from ..similarity import find_close_title
 from ..uploads import save_photo_submission, save_poster
+from ..validation import clean_venue, duplicate_message, find_existing_show
 
 bp = Blueprint("submit", __name__, url_prefix="/submit")
 
@@ -77,6 +78,12 @@ def new():
                 errors.append(f"{label} must be a valid date.")
         if adjudicated not in ("yes", "no"):
             errors.append("Choose whether this show is being adjudicated.")
+        # The same production already listed or waiting for approval for this
+        # society and season, under any punctuation (code review A3).
+        if society is not None and show_title and season in season_options:
+            existing = find_existing_show(db, society["id"], season, show_title)
+            if existing:
+                errors.append(duplicate_message(existing))
 
         similar_title = None
         if show_title and not request.form.get("confirm_new_title"):
@@ -140,7 +147,7 @@ def new():
                 "show": show_title,
                 "opening_date": opening_date or None,
                 "closing_date": closing_date or None,
-                "venue": venue or society["default_venue"],
+                "venue": clean_venue(venue) or clean_venue(society["default_venue"]),
                 "director": director or None,
                 "musical_director": musical_director or None,
                 "choreographer": choreographer or None,

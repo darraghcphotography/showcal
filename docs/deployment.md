@@ -216,6 +216,47 @@ file exists yet at that path. Don't assume the data is gone; check first:
    analytics history, and any `/admin/awards` edit that isn't already baked
    into `import_awards.py`'s `SHOW_RENAMES`/`CATEGORY_FIXES` dicts.
 
+### When a derived-table rebuild fails
+
+`productions` and `venues` are rebuilt from `shows` whenever the data moves, and
+each rebuild verifies itself. If one row can't be verified, the rebuild is rolled
+back and the site keeps serving the last good copy (`app/derived_health.py`).
+Before December 2026 the same failure took every page down. What you'll see:
+
+- a red banner on every page for anyone logged in to `/admin`, quoting the problem;
+- one email to `NOTIFY_EMAIL` per failure;
+- `/healthz` answering `{"status": "degraded", "failing_rebuilds": [...]}` (the
+  container healthcheck polls it; only an unreachable database makes it fail).
+
+To clear it, find and correct the row. This read-only script lists the known
+causes (run it on the NAS; it opens the database read-only and changes nothing):
+
+```bash
+/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker exec -i aims-web python - <<'PY'
+import sqlite3, collections
+from app.similarity import normalize_title
+from app.season import parse_season
+db = sqlite3.connect("file:/data/aims.db?mode=ro", uri=True)
+print("Seasons not in yy/yy form:")
+for i, s in db.execute("SELECT id, season FROM shows"):
+    if not parse_season(s): print("   show", i, repr(s))
+print("Same show twice for one society and season:")
+groups = collections.defaultdict(list)
+for i, soc, season, show, status in db.execute(
+        "SELECT id, society_id, season, show, moderation_status FROM shows "
+        "WHERE show IS NOT NULL AND moderation_status != 'rejected'"):
+    key = normalize_title(show)
+    if key: groups[(soc, season, key)].append((i, show, status))
+for key, rows in groups.items():
+    if len(rows) > 1: print("   society", key[0], "season", key[1], rows)
+PY
+```
+
+Fix the row through `/admin` where a form allows it (edit the show's season or
+title, or delete the extra copy after moving any review onto the one you keep).
+Changing the live database by hand is a last resort and needs Darragh's go-ahead.
+The site picks the fix up within a minute, with no restart.
+
 ### Exposing it at darraghc.ie/showcal via Cloudflare Tunnel
 
 Since Blacknight is just the registrar and DNS already runs on Cloudflare,

@@ -186,11 +186,16 @@ def verify(db, spellings):
     # cascades).
     known = {row["name_key"] for row in db.execute("SELECT name_key FROM venue_aliases")}
     check("spellings with no alias", len(set(spellings) - known), 0)
+    # Counted with collect()'s own rule, not a bare "non-blank" test: a venue
+    # string with no letter or digit ("?", "-") normalises to nothing, so
+    # collect() skips it and it can never get a venue_id. The two rules used
+    # to disagree, and one such row failed every rebuild (code review A2).
+    unlinked = db.execute(
+        "SELECT venue FROM shows WHERE venue IS NOT NULL AND trim(venue) != '' AND venue_id IS NULL"
+    ).fetchall()
     check(
         "shows with a venue string but no venue_id",
-        db.execute(
-            "SELECT COUNT(*) FROM shows WHERE venue IS NOT NULL AND trim(venue) != '' AND venue_id IS NULL"
-        ).fetchone()[0],
+        sum(1 for row in unlinked if normalize_venue(row["venue"])),
         0,
     )
     check(

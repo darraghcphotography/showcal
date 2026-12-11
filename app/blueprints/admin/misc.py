@@ -2,6 +2,7 @@ from datetime import datetime
 
 from flask import abort, flash, redirect, render_template, request, url_for
 
+from ...validation import duplicate_message, find_existing_show, parse_season
 from ...clock import utcnow_iso
 from ...auth import login_required
 from ...constants import REGIONS, SUGGESTION_CATEGORIES, SUGGESTION_STATUSES
@@ -117,8 +118,15 @@ def date_anomalies():
                 flash("Swapped opening and closing dates.", "success")
         elif action == "fix_season":
             show_id = request.form.get("show_id")
-            target_season = request.form.get("target_season")
-            if show_id and target_season:
+            target_season = parse_season(request.form.get("target_season"))
+            show = db.execute("SELECT id, society_id, show FROM shows WHERE id = ?", (show_id,)).fetchone()
+            clash = show and target_season and find_existing_show(
+                db, show["society_id"], target_season, show["show"], exclude_id=show["id"])
+            if show and request.form.get("target_season") and not target_season:
+                flash("That isn't a valid season - use the form YY/YY, e.g. 26/27.", "error")
+            elif clash:
+                flash(duplicate_message(clash), "error")
+            elif show and target_season:
                 db.execute(
                     "UPDATE shows SET season = ?, updated_at = ? WHERE id = ?",
                     (target_season, utcnow_iso(), show_id),
@@ -127,14 +135,21 @@ def date_anomalies():
                 flash(f"Updated season to {target_season}.", "success")
         elif action == "fix_all_seasons":
             shows = db.execute(
-                "SELECT id, season, opening_date, closing_date FROM shows WHERE moderation_status = 'approved'"
+                "SELECT id, society_id, show, season, opening_date, closing_date FROM shows "
+                "WHERE moderation_status = 'approved'"
             ).fetchall()
             fixed = 0
+            skipped = []
             for s in shows:
                 d = s["opening_date"] or s["closing_date"]
                 if d:
                     calc = season_for_date(d)
                     if calc and calc != s["season"]:
+                        # Moving a show into a season where the society already
+                        # has it would make two rows for one production.
+                        if find_existing_show(db, s["society_id"], calc, s["show"], exclude_id=s["id"]):
+                            skipped.append(s["id"])
+                            continue
                         db.execute(
                             "UPDATE shows SET season = ?, updated_at = ? WHERE id = ?",
                             (calc, utcnow_iso(), s["id"]),
@@ -142,6 +157,9 @@ def date_anomalies():
                         fixed += 1
             db.commit()
             flash(f"Fixed {fixed} mismatched season{'s' if fixed != 1 else ''}.", "success")
+            if skipped:
+                flash(f"Skipped show{'s' if len(skipped) != 1 else ''} {', '.join(map(str, skipped))}: "
+                      "the society already has that show in the target season.", "warning")
         return redirect(url_for("admin.date_anomalies"))
 
     shows = db.execute(

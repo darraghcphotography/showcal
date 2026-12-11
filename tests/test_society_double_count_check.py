@@ -58,7 +58,13 @@ def test_warns_when_season_already_has_a_matching_award_record(client, db):
     assert len(rows) == 0
 
 
-def test_confirming_the_checkbox_saves_it_anyway(client, db):
+def test_confirming_cannot_add_the_same_production_under_other_punctuation(client, db):
+    """This test used to show the confirm boxes letting "Oliver" in beside the
+    society's own "Oliver!" in the same season. Those two are one production
+    to the productions rebuild, which allows one shows row per production, so
+    saving the second took the whole site down (code review, 10 Dec 2026, A3).
+    The tick-boxes still answer the two soft warnings, but the hard duplicate
+    check (validation.find_existing_show) now refuses the row."""
     society_id = seed_society(db)
     code_id = seed_invite_code(db, code="AIMS-SOC002", society_id=society_id)
     seed_award_and_show(db, society_id)
@@ -68,22 +74,19 @@ def test_confirming_the_checkbox_saves_it_anyway(client, db):
     resp = client.post(
         "/society/shows/new",
         data={
-            # Normalizes the same as the seeded "Oliver!" (so the guard fires)
-            # but is a distinct natural key, so confirming can actually insert.
-            # That also trips the separate near-duplicate-title check, hence
-            # both confirmations.
             "season": "24/25", "show": "Oliver", "opening_date": "", "closing_date": "",
             "confirm_double_count": "1", "confirm_new_title": "1",
         },
         follow_redirects=False,
     )
-    assert resp.status_code == 302
+    assert resp.status_code == 200
+    assert "already has" in resp.get_data(as_text=True)
 
     rows = db.execute(
         "SELECT show FROM shows WHERE society_id = ? AND source = 'submission'", (society_id,)
     ).fetchall()
-    assert len(rows) == 1
-    assert rows[0]["show"] == "Oliver"
+    assert rows == []
+    assert client.get("/").status_code == 200
 
 
 def test_no_warning_for_a_genuinely_new_show(client, db):

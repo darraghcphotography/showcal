@@ -2,6 +2,7 @@ import json
 
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
 
+from ...validation import clean_venue
 from ...auth import current_user, login_required
 from ...constants import REGIONS, SOCIETY_SECTIONS
 from ...db import get_db
@@ -50,7 +51,7 @@ def new_society():
         section = request.form.get("section", "")
         section_as_of = request.form.get("section_as_of", "").strip() or None
         notes = request.form.get("notes", "").strip() or None
-        default_venue = request.form.get("default_venue", "").strip() or None
+        default_venue = clean_venue(request.form.get("default_venue", ""))
 
         if not name:
             errors.append("Name is required.")
@@ -104,7 +105,7 @@ def edit_society(society_id):
         section_as_of = request.form.get("section_as_of", "").strip() or None
         section_history = request.form.get("section_history", "").strip() or None
         notes = request.form.get("notes", "").strip() or None
-        default_venue = request.form.get("default_venue", "").strip() or None
+        default_venue = clean_venue(request.form.get("default_venue", ""))
         hidden = 1 if request.form.get("hidden") else 0
         founded_year_raw = request.form.get("founded_year", "").strip()
         profile_fields = {

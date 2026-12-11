@@ -14,7 +14,7 @@
 
     <label>
       Season
-      <input type="text" name="season" value="{{ show['season'] }}" required>
+      <input type="text" name="season" value="{{ show['season'] }}" required pattern="\d{2}/\d{2}" title="Two digits, a slash, two digits, e.g. 26/27">
     </label>
 
     <label>

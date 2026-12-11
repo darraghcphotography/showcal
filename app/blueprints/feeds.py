@@ -253,6 +253,27 @@ def robots_txt():
     return Response(body, mimetype="text/plain")
 
 
+@bp.route("/healthz")
+def healthz():
+    """What the container healthcheck polls. Unlike /robots.txt (its old
+    target, which touches no database), this proves the database answers,
+    and reports any derived-table rebuild that is failing. A failing rebuild
+    is "degraded" but still 200: the site is up on the last good tables
+    (derived_health), and the moderators get a banner and an email. Only an
+    unreachable database is 503."""
+    from .. import derived_health
+
+    try:
+        get_db().execute("SELECT 1").fetchone()
+    except Exception as exc:  # noqa: BLE001 - any database failure is "down"
+        return Response(json.dumps({"status": "down", "error": type(exc).__name__}),
+                        status=503, mimetype="application/json")
+    failing = [f["name"] for f in derived_health.failures(current_app)]
+    body = {"status": "degraded" if failing else "ok", "failing_rebuilds": failing}
+    return Response(json.dumps(body), mimetype="application/json",
+                    headers={"Cache-Control": "no-store"})
+
+
 @bp.route("/sitemap.xml")
 def sitemap_xml():
     db = get_db()

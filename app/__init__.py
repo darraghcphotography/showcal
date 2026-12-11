@@ -11,7 +11,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db as db_module
 from . import notify
-from . import productions_build, venues_build
+from . import derived_health, productions_build, venues_build
 from .rate_limit import limiter
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -36,6 +36,7 @@ NO_DB_ENDPOINTS = frozenset({
     "feeds.robots_txt",
     "feeds.manifest",
     "feeds.service_worker",
+    "feeds.healthz",
 })
 
 
@@ -139,10 +140,13 @@ def create_app(test_config=None):
         # import script that rewrote rows outside the app - has to be picked up
         # without anyone remembering to run something. Cheap: a rebuild with
         # nothing to do writes nothing and takes ~50ms at this data's size.
-        from . import productions_build, venues_build
-        productions_build.build(db_module.get_db())
-        venues_build.build(db_module.get_db())
-        db_module.get_db().commit()
+        #
+        # A failed build is recorded and the app still starts on the last good
+        # tables (see derived_health) - before, one unverifiable row stopped
+        # the container starting at all.
+        from . import derived_health, productions_build, venues_build
+        derived_health.run(app, db_module.get_db(), "productions", productions_build, force=True)
+        derived_health.run(app, db_module.get_db(), "venues", venues_build, force=True)
 
         # Publish any new CHANGELOG.md entries - skipped under pytest so a
         # test asserting an empty changelog_entries table isn't broken by
@@ -247,9 +251,11 @@ def create_app(test_config=None):
         """
         if request.endpoint in NO_DB_ENDPOINTS:
             return
+        # Never raises: a rebuild that fails verification is rolled back and
+        # the page is served from the last good tables (derived_health).
         db = db_module.get_db()
-        productions_build.ensure_current(db)
-        venues_build.ensure_current(db)
+        derived_health.run(app, db, "productions", productions_build)
+        derived_health.run(app, db, "venues", venues_build)
 
     def absolute_url(path):
         """An absolute URL that survives the Cloudflare Tunnel.
@@ -319,6 +325,7 @@ def create_app(test_config=None):
             "csp_nonce": csp_nonce(),
             "has_exchange_items": has_exchange_items,
             "has_faq_entries": has_faq_entries,
+            "rebuild_failures": derived_health.failures(app),
         }
 
     from urllib.parse import urlparse

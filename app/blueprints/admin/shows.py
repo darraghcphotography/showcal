@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
 
+from ...validation import clean_venue, duplicate_message, find_existing_show, parse_season
 from ...clock import utcnow_iso
 from ...auth import current_user, login_required
 from ...constants import REGIONS, REVIEW_STATUSES, RIGHTS_STATUSES, SHOW_SECTIONS
@@ -151,7 +152,7 @@ def new_show(society_id):
         opening_date = request.form.get("opening_date", "").strip() or None
         closing_date = request.form.get("closing_date", "").strip() or None
         adjudication_date = request.form.get("adjudication_date", "").strip() or None
-        venue = request.form.get("venue", "").strip() or None
+        venue = clean_venue(request.form.get("venue", ""))
         director = request.form.get("director", "").strip() or None
         musical_director = request.form.get("musical_director", "").strip() or None
         choreographer = request.form.get("choreographer", "").strip() or None
@@ -159,8 +160,12 @@ def new_show(society_id):
         review_status = request.form.get("review_status", "None")
         ticket_url = request.form.get("ticket_url", "").strip() or None
 
-        if not season:
+        if not parse_season(season):
             errors.append("Choose a season.")
+        elif show_title:
+            existing = find_existing_show(db, society_id, season, show_title)
+            if existing:
+                errors.append(duplicate_message(existing))
         if region not in REGIONS:
             errors.append("Choose a valid region.")
         if section is not None and section not in SHOW_SECTIONS:
@@ -224,7 +229,7 @@ def new_show(society_id):
                     "opening_date": opening_date,
                     "closing_date": closing_date,
                     "adjudication_date": adjudication_date,
-                    "venue": venue or society["default_venue"],
+                    "venue": venue or clean_venue(society["default_venue"]),
                     "director": director,
                     "musical_director": musical_director,
                     "choreographer": choreographer,
@@ -328,7 +333,7 @@ def edit_show(show_id):
         opening_date = request.form.get("opening_date", "").strip() or None
         closing_date = request.form.get("closing_date", "").strip() or None
         adjudication_date = request.form.get("adjudication_date", "").strip() or None
-        venue = request.form.get("venue", "").strip() or None
+        venue = clean_venue(request.form.get("venue", ""))
         director = request.form.get("director", "").strip() or None
         musical_director = request.form.get("musical_director", "").strip() or None
         choreographer = request.form.get("choreographer", "").strip() or None
@@ -337,6 +342,16 @@ def edit_show(show_id):
         review_status = request.form.get("review_status", "None")
         ticket_url = request.form.get("ticket_url", "").strip() or None
 
+        # Season is a free-text box here, and anything but a real 'yy/yy'
+        # season fails the productions rebuild (code review A4).
+        if not parse_season(season):
+            errors.append("Season must be in the form YY/YY, e.g. 26/27.")
+        else:
+            season = parse_season(season)
+            if show_title:
+                existing = find_existing_show(db, show["society_id"], season, show_title, exclude_id=show_id)
+                if existing:
+                    errors.append(duplicate_message(existing))
         if region not in REGIONS:
             errors.append("Choose a valid region.")
         if section is not None and section not in SHOW_SECTIONS:
@@ -793,7 +808,7 @@ def bulk_credits():
             director = request.form.get(f"director_{i}", "").strip() or None
             musical_director = request.form.get(f"musical_director_{i}", "").strip() or None
             choreographer = request.form.get(f"choreographer_{i}", "").strip() or None
-            venue = request.form.get(f"venue_{i}", "").strip() or None
+            venue = clean_venue(request.form.get(f"venue_{i}", ""))
             opening_date = request.form.get(f"opening_date_{i}", "").strip() or None
             closing_date = request.form.get(f"closing_date_{i}", "").strip() or None
 
