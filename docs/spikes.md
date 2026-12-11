@@ -124,6 +124,35 @@ docstring and in `glossary.md`, and is handled by carrying the four-digit year i
 Recorded here not because 2050 is a live risk but because the *class* of assumption is easy to
 re-introduce: any new code decoding a season string inherits it.
 
+### aims.ie review pages carry the date line in their raw HTML
+**Status:** unverified · **Raised:** 2026-12-10 · **Affects:** `app/review_feed.py`, `sync_review_feed.py`
+
+The review feed reads "Adjudicator date of attendance: 7th October 2026" from each post page. That
+line was only ever seen through a text reader, not in the raw HTML a plain `GET` returns, because
+aims.ie could not be fetched from the container that wrote the code. The parser searches the whole
+document with tags removed (visible text and embedded page data alike), so either layout works,
+but a page that builds its text in the browser would give no date. The test fixtures in
+`tests/fixtures/review_feed/` are reconstructions for the same reason. **Check:** from the NAS,
+`curl -A "ShowCal review-link check" https://www.aims.ie/post/review-shrek-the-musical-tullyvin-musical-society | grep -i "date of attendance"`,
+then save that page and the feed over the fixtures. **Urgent before** automatic writing is
+switched on. If the line isn't there, links still go in and the date waits for a person.
+
+### The aims.ie feed can be read from inside the NAS container
+**Status:** unverified · **Raised:** 2026-12-10 · **Affects:** `sync_review_feed.py`
+
+Post pages were fetched from inside `aims-web` on 2026-11-19 (`apply_review_links.py`). The feed
+itself (`https://www.aims.ie/blog-feed.xml`) has only ever been fetched from Darragh's PC.
+**Check:** `docker exec aims-web python sync_review_feed.py --db /data/aims.db --dry-run` and read
+the first lines.
+
+### Wix answers a draft or scheduled post with a 404
+**Status:** relied on since 2026-11-19, never re-tested · **Affects:** the "only after it is live"
+rule in `app/review_feed.py` and `apply_review_links.py`
+
+Both treat a post as live only on a 200 from an aims.ie `/post/` address. That is right as long as
+Wix never serves an unpublished post's address publicly. **Check:** with the review publisher's
+next scheduled post, fetch its address before its publish time and confirm it is not a 200.
+
 ---
 
 ## Accepted risks — known, not being fixed yet

@@ -231,6 +231,23 @@ one via `ALTER TABLE`, so the constraint in `schema.sql` applies to fresh
 databases only and the route that writes it validates against the same list
 either way.
 
+## Review links and adjudication dates from aims.ie
+
+The season spreadsheet used to carry `shows.review_url` and `shows.adjudication_date`. Since it
+was retired both come from the review itself, through `app/review_feed.py` (run by
+`sync_review_feed.py`). `aims_review_posts` holds one row per aims.ie review post: how it was
+found, what was read from it, the show it matched and its status (`new`, `not_live`,
+`needs_show`, `needs_look`, `ready`, `done`, `ignored`). `review_feed_state` is a single row with
+the automatic-writing switch (off by default) and the health of the last check.
+
+The rules, in short: a post is recorded only once its page is live on aims.ie; it matches a show
+only when season, society and title agree and exactly one show fits; it fills blank fields only;
+a date outside the run is held back; the assigned adjudicator is not typed in as a byline,
+because the show page already credits them with a link while `review_author` is blank. Every
+apply records `{"field": [old, new]}` in `applied_fields`, which is what undo restores from.
+`aims_review_posts.show_id` is deliberately not a foreign key: several migrations rebuild `shows`,
+and an `ON DELETE` would fire for every row.
+
 ## Timestamps
 
 `app/clock.py` is the only place that produces "now". `datetime.utcnow()` is

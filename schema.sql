@@ -682,6 +682,69 @@ CREATE INDEX IF NOT EXISTS idx_historical_reviews_show_id ON historical_reviews(
 CREATE INDEX IF NOT EXISTS idx_historical_reviews_moderation_status ON historical_reviews(moderation_status);
 CREATE INDEX IF NOT EXISTS idx_historical_reviews_season_tier ON historical_reviews(season, tier);
 
+-- Review posts on aims.ie that ShowCal has seen (app/review_feed.py). This is
+-- what replaced the season spreadsheet's review link and adjudication date
+-- columns: once a review is *live* on aims.ie, ShowCal reads the post, matches
+-- it to one show, and fills only the fields that are blank. One row per post,
+-- however it was found ('feed' = the aims.ie blog feed, 'link' = pasted by a
+-- moderator, 'file' = the review publisher's review_links.json, 'show' = a
+-- show that already carried the link but had no adjudication date).
+--
+-- show_id is deliberately NOT a foreign key. A rebuild of `shows` (several
+-- migrations in app/db.py drop and re-create it) would otherwise fire ON
+-- DELETE for every row, and a plain reference would block deleting a show.
+-- A post whose show has gone is simply matched again on the next run.
+--
+-- applied_fields is the record of what an apply wrote, as JSON
+-- {"field": [old, new]}: admin edits to shows are not logged anywhere else,
+-- and undo restores a field only while the show still holds the new value.
+-- match_locked = a person has decided this post's show (or undone it); the
+-- automatic matcher never changes a locked row.
+CREATE TABLE IF NOT EXISTS aims_review_posts (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_url         TEXT NOT NULL UNIQUE,     -- https://www.aims.ie/post/<slug>, normalised
+    found_via        TEXT NOT NULL CHECK (found_via IN ('feed', 'link', 'file', 'show')),
+    title_raw        TEXT,                     -- post title as published
+    description_raw  TEXT,                     -- "X reviews ...", from the feed or og:description
+    categories       TEXT,                     -- feed categories, comma-separated
+    season           TEXT,                     -- 'YY/YY' when the post names one
+    section          TEXT,
+    reviewer_raw     TEXT,                     -- from "X reviews ..." in the description
+    attended_raw     TEXT,                     -- date attended exactly as printed
+    attended_date    TEXT,                     -- ISO, only when attended_raw parsed cleanly
+    published_at     TEXT,                     -- naive UTC ISO
+    hint_show_id     INTEGER,                  -- from a publisher file; shown to a person, never trusted alone
+    show_id          INTEGER,
+    matched_by       TEXT,                     -- 'rule', 'existing link' or a moderator's username
+    match_locked     INTEGER NOT NULL DEFAULT 0 CHECK (match_locked IN (0, 1)),
+    status           TEXT NOT NULL DEFAULT 'new' CHECK (status IN
+                       ('new', 'not_live', 'needs_show', 'needs_look', 'ready', 'done', 'ignored')),
+    note             TEXT,                     -- why it is waiting, in plain words
+    applied_fields   TEXT,
+    applied_at       TEXT,
+    applied_by       TEXT,                     -- 'auto' or a username
+    first_seen_at    TEXT NOT NULL,
+    last_checked_at  TEXT,                     -- last time the page answered as live
+    fetch_failures   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_aims_review_posts_status ON aims_review_posts(status);
+CREATE INDEX IF NOT EXISTS idx_aims_review_posts_show ON aims_review_posts(show_id);
+
+-- Single row (id = 1): the automatic-writing switch and the health of the last
+-- check. The switch lives here, not in docker-compose.yml, because a setting
+-- changed in the Portainer screen is overwritten on the next GitOps poll.
+-- auto_apply starts off: a check records and matches posts, and changes no show
+-- until someone applies them.
+CREATE TABLE IF NOT EXISTS review_feed_state (
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    auto_apply       INTEGER NOT NULL DEFAULT 0 CHECK (auto_apply IN (0, 1)),
+    last_checked_at  TEXT,
+    last_ok_at       TEXT,                     -- last time the feed itself was read
+    last_error       TEXT,
+    last_summary     TEXT,
+    alerted_at       TEXT
+);
+
 -- A public, no-login "here's an old photo" intake for material this archive
 -- has no other way to collect: pre-2009 ShowTimes review clippings (older
 -- than the digitized PDF archive extract_historical_reviews.py works from)
