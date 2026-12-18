@@ -303,8 +303,13 @@ def sitemap_xml():
     ).fetchall():
         urls.append((notify.link(url_for("public.society_detail", society_id=row["id"])), today))
 
+    # Hidden societies asked not to be publicly associated with AIMS, so
+    # their shows stay out of the sitemap as well as their own page.
     for row in db.execute(
-        "SELECT id, updated_at FROM shows WHERE moderation_status = 'approved' AND show IS NOT NULL"
+        "SELECT shows.id, shows.updated_at FROM shows "
+        "JOIN societies ON societies.id = shows.society_id "
+        "WHERE shows.moderation_status = 'approved' AND shows.show IS NOT NULL "
+        "AND NOT societies.hidden"
     ).fetchall():
         lastmod = (row["updated_at"] or today)[:10]
         urls.append((notify.link(url_for("public.show_detail", show_id=row["id"])), lastmod))
@@ -319,6 +324,10 @@ def sitemap_xml():
         f"""
         SELECT MIN(title) AS show FROM productions
         WHERE {ON_RECORD_PRODUCTION}
+          -- A title only a hidden society has staged is left out; one that
+          -- any other society has staged is still listed.
+          AND (productions.society_id IS NULL
+               OR productions.society_id NOT IN (SELECT id FROM societies WHERE hidden))
         GROUP BY title_key
         """
     ).fetchall():
