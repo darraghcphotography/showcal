@@ -3,6 +3,7 @@ import io
 import json
 import re
 from datetime import date, timedelta
+from xml.sax.saxutils import escape as xml_escape
 
 from flask import (Blueprint, Response, abort, current_app, request,
                    send_from_directory, url_for)
@@ -294,7 +295,12 @@ def sitemap_xml():
     urls.append((notify.link(url_for("info.stats_trends")), today))
     urls.append((notify.link(url_for("public.about")), today))
 
-    for row in db.execute("SELECT id FROM societies WHERE section != 'Inactive'").fetchall():
+    # A hidden society's own page 404s for the public (public.society_detail),
+    # so listing it here only pointed search engines at a dead page and named
+    # a society that asked not to be publicly associated with AIMS.
+    for row in db.execute(
+        "SELECT id FROM societies WHERE section != 'Inactive' AND NOT hidden"
+    ).fetchall():
         urls.append((notify.link(url_for("public.society_detail", society_id=row["id"])), today))
 
     for row in db.execute(
@@ -329,7 +335,9 @@ def sitemap_xml():
 
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for loc, lastmod in urls:
-        xml.append(f"  <url><loc>{loc}</loc><lastmod>{lastmod}</lastmod></url>")
+        # Escaped: title URLs keep a raw "&" (Guys & Dolls), and one bare "&"
+        # makes the whole file invalid XML, so search engines reject all of it.
+        xml.append(f"  <url><loc>{xml_escape(loc)}</loc><lastmod>{lastmod}</lastmod></url>")
     xml.append("</urlset>")
 
     return Response("\n".join(xml), mimetype="application/xml")
